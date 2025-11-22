@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+.venv
+*.egg-info/
+dist/
+build/
+.env
+
+# Node
+node_modules/
+.next/
+out/
+dist/
+.env.local
+.env.production.local
+.env.development.local
+*.log
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Signals
+uv.lock
+
+# Claude Files
+claude-project-context.md
