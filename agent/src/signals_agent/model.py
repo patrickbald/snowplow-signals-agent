@@ -510,3 +510,4 @@ answer, history = model.execute_tool_loop(
 # 3. Compare results and respond
 
 print(answer)  # "User abc123 has $299.99 and user def456 has $150.00"
+"""
