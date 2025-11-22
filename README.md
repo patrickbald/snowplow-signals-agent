@@ -109,9 +109,7 @@ Once the agent is running, you can ask:
 - [Attributes Reference](docs/ATTRIBUTES.md) - Available Signals attributes
 - [Agent Usage](docs/AGENT_USAGE.md) - CLI usage and examples
 
-## Development
-
-This agent follows the design patterns from [Dexter](https://github.com/virattt/dexter):
+## Development Decisions
 
 - **Multi-agent architecture**: Planning, Action, Validation, Answer agents
 - **Tool-based execution**: Modular tools for Signals API queries
