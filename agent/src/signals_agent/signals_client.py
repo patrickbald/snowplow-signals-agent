@@ -171,56 +171,32 @@ class SignalsClient:
             )
     
     
-    def get_all_user_attributes(
-        self,
-        user_id: str,
-        attribute_group_name: str = "ecommerce_behavior",
-        attribute_group_version: int = 1,
-        attribute_key: str = "domain_userid",
-    ) -> SignalsAttributeGroup:
+    def get_all_user_attributes(self, user_id: str) -> SignalsAttributeGroup:
         """
-        Get ALL attributes for a user (without specifying which ones).
-        
-        DESIGN DECISION: Convenience method
-        - Sometimes we want everything
-        - Simpler than listing all attributes
-        - Useful for exploration
+        Get all available attributes for a user.
         
         Args:
-            user_id: User identifier
-            attribute_group_name: Signals attribute group name
-            attribute_group_version: Version of attribute group
-            attribute_key: Type of identifier
+            user_id: The user identifier (domain_userid)
             
         Returns:
-            SignalsAttributeGroup with all available attributes
+            SignalsAttributeGroup with all attributes
         """
         try:
-            # Call Signals API without specifying attributes
-            response = self.client.get_group_attributes(
-                name=attribute_group_name,
-                version=attribute_group_version,
-                attribute_key=attribute_key,
-                identifier=user_id,
-            )
+            # First, get list of available attributes
+            available_attrs_response = self.list_available_attributes()
             
-            # Convert all attributes in response
-            attributes_list = []
-            for attr_name, attr_value in response.items():
-                attributes_list.append(
-                    SignalsAttribute(
-                        name=attr_name,
-                        value=attr_value,
-                        type=self._infer_type(attr_value),
-                    )
+            # Extract the attribute names from the AvailableAttributes object
+            attribute_names = [attr.name for attr in available_attrs_response.attributes]
+            
+            if not attribute_names:
+                return SignalsAttributeGroup(
+                    user_id=user_id,
+                    attributes=[],
+                    retrieved_at=datetime.now()
                 )
             
-            return SignalsAttributeGroup(
-                identifier=user_id,
-                attributes=attributes_list,
-                attribute_key=attribute_key,
-                timestamp=datetime.now(),
-            )
+            # Then request those specific attributes
+            return self.get_user_attributes(user_id, attribute_names)
             
         except Exception as e:
             raise RuntimeError(
