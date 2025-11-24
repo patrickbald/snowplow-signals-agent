@@ -57,53 +57,36 @@ class SignalsTools:
     # USER ATTRIBUTE TOOLS
     # ========================================================================
     
-    def get_user_attributes(
-        self,
-        user_id: str,
-        attributes: List[str],
-    ) -> Dict[str, Any]:
+    def get_user_attributes(self, user_id: str, attributes: List[str]) -> Dict[str, Any]:
         """
         Get specific attributes for a user.
-        
-        This is the CORE tool - most queries use this.
-        
-        Args:
-            user_id: User identifier (e.g., domain_userid)
-            attributes: List of attribute names to retrieve
-            
-        Returns:
-            Dictionary mapping attribute names to values
-            
-        Example:
-            >>> tools.get_user_attributes(
-            ...     user_id="abc123",
-            ...     attributes=["count_product_views", "total_cart_value"]
-            ... )
-            {
-                "count_product_views": 5,
-                "total_cart_value": 299.99
-            }
-        
-        WHY THIS DESIGN:
-        - Returns simple dict (easy for LLM to parse)
-        - Flexible attribute selection
-        - Single API call (efficient)
+        Now simpler - no need to specify group details!
         """
         try:
             result = self.client.get_user_attributes(
                 user_id=user_id,
-                attributes=attributes,
+                attributes=attributes
+                # No more: attribute_group_name, version, key!
             )
             
-            # Convert to simple dict for easier LLM consumption
-            return {
-                attr.name: attr.value
-                for attr in result.attributes
+            # Format for LLM
+            formatted = {
+                "user_id": user_id,
+                "attributes": {}
             }
+            
+            for attr in result.attributes:
+                formatted["attributes"][attr.name] = {
+                    "value": attr.value,
+                    "type": attr.type
+                }
+            
+            return formatted
             
         except Exception as e:
             return {
-                "error": f"Failed to get attributes for user {user_id}: {str(e)}"
+                "error": str(e),
+                "user_id": user_id
             }
     
     

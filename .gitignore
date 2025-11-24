@@ -36,6 +36,7 @@ Thumbs.db
 # Signals
 uv.lock
 
-# Claude Files
+# Claude / Roadmap
 claude-project-context.md
 agent-roadmap.md
+dynamic-attribute-feature.md

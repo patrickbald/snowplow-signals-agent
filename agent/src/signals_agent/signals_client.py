@@ -94,58 +94,52 @@ class SignalsClient:
         except Exception as e:
             raise ConnectionError(f"Failed to initialize Signals client: {e}")
     
+        self._discover_attribute_groups()
     
+    # signals_client.py
+
     def get_user_attributes(
         self,
         user_id: str,
         attributes: List[str],
-        attribute_group_name: str = "ecommerce_behavior",
-        attribute_group_version: int = 1,
-        attribute_key: str = "domain_userid",
     ) -> SignalsAttributeGroup:
         """
         Get specific attributes for a user.
-        
-        DESIGN DECISION: Sensible defaults
-        - attribute_group_name: Based on demo store config
-        - attribute_key: domain_userid is standard for web tracking
-        - Can override for different use cases
+        Uses auto-discovered configuration (no need to pass group name, version, key).
         
         Args:
-            user_id: User identifier (e.g., domain_userid value)
+            user_id: User identifier
             attributes: List of attribute names to retrieve
-            attribute_group_name: Signals attribute group name
-            attribute_group_version: Version of attribute group
-            attribute_key: Type of identifier (domain_userid, user_id, etc.)
             
         Returns:
             SignalsAttributeGroup with requested attributes
             
         Example:
             >>> client.get_user_attributes(
-            ...     user_id="abc123",
+            ...     user_id="ba8a5539-57ea-4b04-98d3-ad2e69e6a155",
             ...     attributes=["count_product_views", "total_cart_value"]
             ... )
-            SignalsAttributeGroup(
-                identifier="abc123",
-                attributes=[
-                    SignalsAttribute(name="count_product_views", value=5, type="int32"),
-                    SignalsAttribute(name="total_cart_value", value=299.99, type="float64")
-                ]
-            )
         """
+        # Validate requested attributes exist
+        if self.available_attributes:  # Only validate if we have the list
+            invalid_attrs = [a for a in attributes if a not in self.available_attributes]
+            if invalid_attrs:
+                raise ValueError(
+                    f"Unknown attributes: {invalid_attrs}. "
+                    f"Available: {self.available_attributes}"
+                )
+        
         try:
-            # Call Signals API
+            # Use discovered configuration (no hardcoded values!)
             response = self.client.get_group_attributes(
-                name=attribute_group_name,
-                version=attribute_group_version,
-                attribute_key=attribute_key,
+                name=self.attribute_group_name,
+                version=self.attribute_group_version,
+                attribute_key=self.attribute_key,
                 identifier=user_id,
                 attributes=attributes,
             )
             
-            # Convert to our Pydantic model
-            # Note: Response format from SDK is a dict
+            # Parse response
             attributes_list = []
             for attr_name in attributes:
                 if attr_name in response:
@@ -160,20 +154,22 @@ class SignalsClient:
             return SignalsAttributeGroup(
                 identifier=user_id,
                 attributes=attributes_list,
-                attribute_key=attribute_key,
+                attribute_key=self.attribute_key,
                 timestamp=datetime.now(),
             )
             
         except Exception as e:
             raise RuntimeError(
                 f"Failed to get attributes for user {user_id}: {e}\n"
-                f"Group: {attribute_group_name}, Version: {attribute_group_version}"
+                f"Group: {self.attribute_group_name}, Version: {self.attribute_group_version}"
             )
     
-    
+    # signals_client.py
+
     def get_all_user_attributes(self, user_id: str) -> SignalsAttributeGroup:
         """
         Get all available attributes for a user.
+        Uses auto-discovered attribute list.
         
         Args:
             user_id: The user identifier (domain_userid)
@@ -182,21 +178,12 @@ class SignalsClient:
             SignalsAttributeGroup with all attributes
         """
         try:
-            # First, get list of available attributes
-            available_attrs_response = self.list_available_attributes()
+            # Use discovered available attributes
+            if not self.available_attributes:
+                raise RuntimeError("No attributes discovered. Check Signals configuration.")
             
-            # Extract the attribute names from the AvailableAttributes object
-            attribute_names = [attr.name for attr in available_attrs_response.attributes]
-            
-            if not attribute_names:
-                return SignalsAttributeGroup(
-                    user_id=user_id,
-                    attributes=[],
-                    retrieved_at=datetime.now()
-                )
-            
-            # Then request those specific attributes
-            return self.get_user_attributes(user_id, attribute_names)
+            # Get all discovered attributes
+            return self.get_user_attributes(user_id, self.available_attributes)
             
         except Exception as e:
             raise RuntimeError(
@@ -206,49 +193,50 @@ class SignalsClient:
     
     def list_available_attributes(self) -> AvailableAttributes:
         """
-        Get a catalog of all available attributes.
-        
-        DESIGN DECISION: Attribute discovery
-        - Agent needs to know what attributes exist
-        - Helps with query planning
-        - Could be extended to fetch from Signals API
-        
-        For now, this is hardcoded based on demo store.
-        TODO: Fetch dynamically from Signals API when available.
+        Discover attributes directly from Signals API.
+        Queries what's actually published - no hardcoding!
         
         Returns:
-            AvailableAttributes with all defined attributes
+            AvailableAttributes with complete group metadata
         """
-        # Based on signals-ecommerce-demo-pb configuration
-        attributes = [
-            AttributeDefinition(
-                name="count_product_views",
-                type="int32",
-                description="Number of product view events (ecommerce actions)",
-                example_value=5,
-                source_events=["product_view"],
-            ),
-            AttributeDefinition(
-                name="count_add_to_cart",
-                type="int32",
-                description="Number of add-to-cart events",
-                example_value=3,
-                source_events=["add_to_cart"],
-            ),
-            AttributeDefinition(
-                name="total_cart_value",
-                type="float64",
-                description="Sum of prices from add-to-cart events (in USD)",
-                example_value=299.99,
-                source_events=["add_to_cart"],
-            ),
-        ]
-        
-        return AvailableAttributes(
-            attributes=attributes,
-            attribute_key="domain_userid",
-            last_updated=datetime.now(),
-        )
+        try:
+            # Query Signals API for the published attribute group
+            # TODO: Make group name/version configurable or discover all groups
+            group_response = self.client.get_attribute_group(
+                name='ecom_attributes',
+                version=1
+            )
+            
+            # Extract attribute key name
+            attribute_key = group_response.attribute_key.name
+            
+            # Parse attributes from response
+            attributes = []
+            for attr in group_response.attributes:
+                # Extract source events
+                source_events = [event.name for event in attr.events] if attr.events else []
+                
+                # Build AttributeDefinition
+                attributes.append(
+                    AttributeDefinition(
+                        name=attr.name,
+                        type=attr.type,
+                        description=attr.description or f"{attr.aggregation} of {attr.name}",
+                        example_value=None,  # API doesn't provide examples
+                        source_events=source_events
+                    )
+                )
+            
+            return AvailableAttributes(
+                attribute_group_name=group_response.name,
+                version=group_response.version,
+                attribute_key=attribute_key,
+                attributes=attributes,
+                last_updated=datetime.now()
+            )
+            
+        except Exception as e:
+            raise RuntimeError(f"Failed to discover attributes from Signals API: {e}")
     
     
     def _infer_type(self, value: Any) -> str:
@@ -280,7 +268,35 @@ class SignalsClient:
             return "object"
         else:
             return "unknown"
-    
+
+    def _discover_attribute_groups(self):
+        """
+        Auto-discover available attribute groups from Signals API.
+        Sets instance variables for group name, version, key, and available attributes.
+        """
+        try:
+            # Get metadata from list_available_attributes
+            metadata = self.list_available_attributes()
+            
+            # Store as instance variables (replaces hardcoded defaults)
+            self.attribute_group_name = metadata.attribute_group_name
+            self.attribute_group_version = metadata.version
+            self.attribute_key = metadata.attribute_key
+            self.available_attributes = [attr.name for attr in metadata.attributes]
+            
+            # Pretty print what was discovered
+            print(f"📊 Discovered attribute group: {self.attribute_group_name} v{self.attribute_group_version}")
+            print(f"🔑 Attribute key: {self.attribute_key}")
+            print(f"📝 Available attributes: {', '.join(self.available_attributes)}")
+            
+        except Exception as e:
+            # Fallback to safe defaults if discovery fails
+            print(f"⚠️  Auto-discovery failed: {e}")
+            print("📁 Using fallback defaults")
+            self.attribute_group_name = "ecom_attributes"
+            self.attribute_group_version = 1
+            self.attribute_key = "domain_userid"
+            self.available_attributes = []
     
     def test_connection(self) -> bool:
         """

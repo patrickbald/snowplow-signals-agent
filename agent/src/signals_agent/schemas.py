@@ -214,6 +214,13 @@ class AvailableAttributes(BaseModel):
     attribute_key: str = Field(description="Primary identifier (e.g., domain_userid)")
     last_updated: datetime = Field(default_factory=datetime.now)
 
+class AvailableAttributes(BaseModel):
+    """Available attributes and their metadata - now includes group info"""
+    attribute_group_name: str  # NEW
+    version: int  # NEW
+    attribute_key: str  # NEW
+    attributes: List[AttributeDefinition]
+    last_updated: datetime
 
 # ============================================================================
 # CRITICAL CONCEPT: Why These Schemas Matter
