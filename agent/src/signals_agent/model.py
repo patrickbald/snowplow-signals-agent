@@ -79,16 +79,6 @@ class ClaudeModel:
         """
         Send message(s) to Claude and get response.
         
-        DESIGN DECISION: Messages format
-        Claude uses a messages array like:
-        [
-            {"role": "user", "content": "What is user abc123's cart value?"},
-            {"role": "assistant", "content": "I'll check that for you..."},
-            {"role": "user", "content": "Here are the tool results..."}
-        ]
-        
-        This allows multi-turn conversations with tool use.
-        
         Args:
             messages: List of message dicts with role and content
             system: System prompt (instructions for Claude)
@@ -97,23 +87,26 @@ class ClaudeModel:
             
         Returns:
             Message object from Claude API
-            
-        Example:
-            >>> messages = [{"role": "user", "content": "What is 2+2?"}]
-            >>> response = model.send_message(messages, system="You are a calculator")
-            >>> print(response.content[0].text)
-            "2 + 2 = 4"
         """
         try:
+            # Build the request parameters
+            request_params = {
+                "model": self.model,
+                "max_tokens": self.max_tokens,
+                "temperature": temperature,
+                "messages": messages,
+            }
+            
+            # Only add system if provided
+            if system:
+                request_params["system"] = system
+            
+            # Only add tools if provided (and not None or empty)
+            if tools:  # This checks for both None and empty list
+                request_params["tools"] = tools
+            
             # Call Claude API
-            response = self.client.messages.create(
-                model=self.model,
-                max_tokens=self.max_tokens,
-                temperature=temperature,
-                system=system if system else None,
-                messages=messages,
-                tools=tools if tools else None,
-            )
+            response = self.client.messages.create(**request_params)
             
             return response
             

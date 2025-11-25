@@ -94,24 +94,11 @@ class SignalsTools:
         """
         Get cart value for a specific user.
         
-        DESIGN DECISION: Convenience wrapper
-        - Very common query
-        - Single purpose (easier for agent to understand)
-        - Could use get_user_attributes, but this is clearer
-        
         Args:
             user_id: User identifier
             
         Returns:
             Dictionary with cart value and metadata
-            
-        Example:
-            >>> tools.get_user_cart_value("abc123")
-            {
-                "user_id": "abc123",
-                "cart_value": 299.99,
-                "currency": "USD"
-            }
         """
         try:
             result = self.get_user_attributes(
@@ -122,9 +109,13 @@ class SignalsTools:
             if "error" in result:
                 return result
             
+            cart_value = 0.0
+            if "attributes" in result and "total_cart_value" in result["attributes"]:
+                cart_value = result["attributes"]["total_cart_value"].get("value", 0.0)
+            
             return {
                 "user_id": user_id,
-                "cart_value": result.get("total_cart_value", 0.0),
+                "cart_value": cart_value,
                 "currency": "USD"
             }
             
@@ -143,13 +134,6 @@ class SignalsTools:
             
         Returns:
             Dictionary with product view count
-            
-        Example:
-            >>> tools.get_user_product_views("abc123")
-            {
-                "user_id": "abc123",
-                "product_views": 5
-            }
         """
         try:
             result = self.get_user_attributes(
@@ -160,15 +144,20 @@ class SignalsTools:
             if "error" in result:
                 return result
             
+            product_views = 0
+            if "attributes" in result and "count_product_views" in result["attributes"]:
+                product_views = result["attributes"]["count_product_views"].get("value", 0)
+            
             return {
                 "user_id": user_id,
-                "product_views": result.get("count_product_views", 0)
+                "product_views": product_views
             }
             
         except Exception as e:
             return {
                 "error": f"Failed to get product views for user {user_id}: {str(e)}"
             }
+
     
     
     def get_user_cart_additions(self, user_id: str) -> Dict[str, Any]:
@@ -180,13 +169,6 @@ class SignalsTools:
             
         Returns:
             Dictionary with cart addition count
-            
-        Example:
-            >>> tools.get_user_cart_additions("abc123")
-            {
-                "user_id": "abc123",
-                "cart_additions": 3
-            }
         """
         try:
             result = self.get_user_attributes(
@@ -197,9 +179,14 @@ class SignalsTools:
             if "error" in result:
                 return result
             
+            # FIX: Extract from nested structure
+            cart_additions = 0
+            if "attributes" in result and "count_add_to_cart" in result["attributes"]:
+                cart_additions = result["attributes"]["count_add_to_cart"].get("value", 0)
+            
             return {
                 "user_id": user_id,
-                "cart_additions": result.get("count_add_to_cart", 0)
+                "cart_additions": cart_additions
             }
             
         except Exception as e:

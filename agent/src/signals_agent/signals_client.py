@@ -1,16 +1,3 @@
-# agent/src/signals_agent/signals_client.py
-
-"""
-Wrapper around the Snowplow Signals SDK.
-
-DESIGN DECISION: Why wrap the SDK?
-1. Abstraction: Hide SDK complexity from the agent
-2. Error handling: Graceful failures with helpful messages
-3. Type safety: Convert SDK responses to our Pydantic models
-4. Testability: Easy to mock for testing
-5. Consistency: Single interface for all Signals operations
-"""
-
 import os
 from typing import List, Optional, Dict, Any
 from datetime import datetime
@@ -52,6 +39,8 @@ class SignalsClient:
         api_key: Optional[str] = None,
         api_key_id: Optional[str] = None,
         org_id: Optional[str] = None,
+        attribute_group_name: Optional[str] = None,
+        attribute_group_version: Optional[int] = None,
     ):
         """
         Initialize Signals client with API credentials.
@@ -66,11 +55,22 @@ class SignalsClient:
             api_key: API key (or use SNOWPLOW_SIGNALS_API_KEY env var)
             api_key_id: API key ID (or use SNOWPLOW_SIGNALS_API_KEY_ID env var)
             org_id: Organization ID (or use SNOWPLOW_SIGNALS_ORG_ID env var)
+            attribute_group_name: Attribute group name (or use SNOWPLOW_SIGNALS_ATTRIBUTE_GROUP env var)
+            attribute_group_version: Attribute group version (or use SNOWPLOW_SIGNALS_ATTRIBUTE_VERSION env var)
         """
         self.api_url = api_url or os.getenv("SNOWPLOW_SIGNALS_API_URL")
         self.api_key = api_key or os.getenv("SNOWPLOW_SIGNALS_API_KEY")
         self.api_key_id = api_key_id or os.getenv("SNOWPLOW_SIGNALS_API_KEY_ID")
         self.org_id = org_id or os.getenv("SNOWPLOW_SIGNALS_ORG_ID")
+        
+        # NEW: Configurable attribute group
+        self.configured_group_name = attribute_group_name or os.getenv(
+            "SNOWPLOW_SIGNALS_ATTRIBUTE_GROUP",
+            "ecom_attributes"  # fallback default
+        )
+        self.configured_group_version = attribute_group_version or int(
+            os.getenv("SNOWPLOW_SIGNALS_ATTRIBUTE_VERSION", "1")
+        )
         
         # Validate credentials
         if not all([self.api_url, self.api_key, self.api_key_id, self.org_id]):
@@ -79,7 +79,10 @@ class SignalsClient:
                 "  SNOWPLOW_SIGNALS_API_URL\n"
                 "  SNOWPLOW_SIGNALS_API_KEY\n"
                 "  SNOWPLOW_SIGNALS_API_KEY_ID\n"
-                "  SNOWPLOW_SIGNALS_ORG_ID"
+                "  SNOWPLOW_SIGNALS_ORG_ID\n"
+                "Optional:\n"
+                "  SNOWPLOW_SIGNALS_ATTRIBUTE_GROUP (default: ecom_attributes)\n"
+                "  SNOWPLOW_SIGNALS_ATTRIBUTE_VERSION (default: 1)"
             )
         
         # Initialize SDK client
@@ -94,10 +97,10 @@ class SignalsClient:
         except Exception as e:
             raise ConnectionError(f"Failed to initialize Signals client: {e}")
     
+        # Auto-discover attribute groups
         self._discover_attribute_groups()
     
-    # signals_client.py
-
+    
     def get_user_attributes(
         self,
         user_id: str,
@@ -164,8 +167,7 @@ class SignalsClient:
                 f"Group: {self.attribute_group_name}, Version: {self.attribute_group_version}"
             )
     
-    # signals_client.py
-
+    
     def get_all_user_attributes(self, user_id: str) -> SignalsAttributeGroup:
         """
         Get all available attributes for a user.
@@ -194,17 +196,17 @@ class SignalsClient:
     def list_available_attributes(self) -> AvailableAttributes:
         """
         Discover attributes directly from Signals API.
-        Queries what's actually published - no hardcoding!
+        Uses configured group name and version - no hardcoding!
         
         Returns:
             AvailableAttributes with complete group metadata
         """
         try:
             # Query Signals API for the published attribute group
-            # TODO: Make group name/version configurable or discover all groups
+            # Uses configured values from __init__
             group_response = self.client.get_attribute_group(
-                name='ecom_attributes',
-                version=1
+                name=self.configured_group_name,
+                version=self.configured_group_version
             )
             
             # Extract attribute key name
@@ -236,7 +238,10 @@ class SignalsClient:
             )
             
         except Exception as e:
-            raise RuntimeError(f"Failed to discover attributes from Signals API: {e}")
+            raise RuntimeError(
+                f"Failed to discover attributes from Signals API: {e}\n"
+                f"Attempted group: {self.configured_group_name} v{self.configured_group_version}"
+            )
     
     
     def _infer_type(self, value: Any) -> str:
@@ -269,10 +274,16 @@ class SignalsClient:
         else:
             return "unknown"
 
+    
     def _discover_attribute_groups(self):
         """
         Auto-discover available attribute groups from Signals API.
         Sets instance variables for group name, version, key, and available attributes.
+        
+        DESIGN DECISION: Graceful fallback
+        - Try to discover from API first
+        - Fall back to configured values if discovery fails
+        - Always inform user what's being used
         """
         try:
             # Get metadata from list_available_attributes
@@ -287,16 +298,23 @@ class SignalsClient:
             # Pretty print what was discovered
             print(f"📊 Discovered attribute group: {self.attribute_group_name} v{self.attribute_group_version}")
             print(f"🔑 Attribute key: {self.attribute_key}")
-            print(f"📝 Available attributes: {', '.join(self.available_attributes)}")
+            print(f"📋 Available attributes: {', '.join(self.available_attributes)}")
             
         except Exception as e:
-            # Fallback to safe defaults if discovery fails
+            # Fallback to configured defaults if discovery fails
             print(f"⚠️  Auto-discovery failed: {e}")
-            print("📁 Using fallback defaults")
-            self.attribute_group_name = "ecom_attributes"
-            self.attribute_group_version = 1
-            self.attribute_key = "domain_userid"
-            self.available_attributes = []
+            print(f"📋 Using configured defaults:")
+            print(f"   Group: {self.configured_group_name} v{self.configured_group_version}")
+            
+            # Use configured values as fallback
+            self.attribute_group_name = self.configured_group_name
+            self.attribute_group_version = self.configured_group_version
+            self.attribute_key = "domain_userid"  # Safe default
+            self.available_attributes = []  # Empty - won't validate
+            
+            print("   ⚠️  Attribute validation disabled (discovery failed)")
+            print("   💡 Check your group name and version in .env or Console")
+    
     
     def test_connection(self) -> bool:
         """
@@ -359,4 +377,13 @@ Example 4: Test connection
 client = SignalsClient()
 if client.test_connection():
     print("Ready to query!")
+
+
+Example 5: Custom attribute group
+----------------------------------
+client = SignalsClient(
+    attribute_group_name="my_custom_group",
+    attribute_group_version=2
+)
+# Now uses your custom group for discovery
 """

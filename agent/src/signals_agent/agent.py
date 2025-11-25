@@ -66,8 +66,9 @@ class Agent:
         
         # Initialize components
         self.model = ClaudeModel(model=model)
-        self.tools = SignalsTools()
         self.client = SignalsClient()
+        self.tools = SignalsTools(client=self.client)
+        
         
         # Build tool schemas for Claude
         self.tool_schemas = self._build_tool_schemas()
