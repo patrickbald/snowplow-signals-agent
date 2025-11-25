@@ -43,8 +43,6 @@ This is useful for scripting or integration with other tools.
 
 ### Multi-Agent Architecture
 
-The agent uses a specialized multi-agent pattern inspired by Dexter:
-
 1. **Planning Agent:** Breaks your question into actionable tasks
 2. **Action Agent:** Selects and executes the right tools
 3. **Validation Agent:** Verifies tasks completed successfully
