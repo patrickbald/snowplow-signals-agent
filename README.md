@@ -105,9 +105,9 @@ Once the agent is running, you can ask:
 
 ## Documentation
 
-- [Setup Guide](docs/SETUP.md) - Detailed setup instructions
-- [Attributes Reference](docs/ATTRIBUTES.md) - Available Signals attributes
-- [Agent Usage](docs/AGENT_USAGE.md) - CLI usage and examples
+- [Setup Guide](docs/setup.md) - Detailed setup instructions
+- [Attributes Reference](docs/attributes.md) - Available Signals attributes
+- [Agent Usage](docs/agent_usage.md) - CLI usage and examples
 
 ## Development Decisions
 
