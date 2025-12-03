@@ -31,6 +31,7 @@ from signals_agent.schemas import (
     AgentState,
 )
 from signals_agent.signals_client import SignalsClient
+from .user_resolver import UserResolver
 
 
 class Agent:
@@ -68,13 +69,81 @@ class Agent:
         self.model = ClaudeModel(model=model)
         self.client = SignalsClient()
         self.tools = SignalsTools(client=self.client)
-        
+
+        self.user_resolver = UserResolver(self.client)
+        self._initialize_resolver()
         
         # Build tool schemas for Claude
         self.tool_schemas = self._build_tool_schemas()
         self.tools_dict = self._build_tools_dict()
         
         print(f"✅ Agent initialized (multi-agent={use_multi_agent})")
+
+    def _initialize_resolver(self):
+        """Initialize user resolver - discover available attribute keys."""
+        try:
+            # Try to discover from Signals API
+            result = self.client.list_available_attributes()
+            if result and hasattr(result, 'attribute_groups'):
+                self.user_resolver.available_attribute_keys = list(set(
+                    group.attribute_key 
+                    for group in result.attribute_groups
+                ))
+            
+            if not self.user_resolver.available_attribute_keys:
+                self.user_resolver.available_attribute_keys = ['domain_userid']
+                
+            print(f"🔑 Attribute keys: {', '.join(self.user_resolver.available_attribute_keys)}")
+            
+        except Exception as e:
+            print(f"⚠️  Could not discover attribute keys: {e}")
+            self.user_resolver.available_attribute_keys = ['domain_userid']
+
+    def _enhance_query_with_resolution(
+        self, 
+        query: str, 
+        resolution: Optional[tuple[str, str]], 
+        confidence: float
+    ) -> str:
+        """
+        Enhance query with user resolution based on confidence.
+        
+        High confidence (>0.85): Use transparently
+        Medium confidence (0.5-0.85): Suggest to Claude
+        Low confidence (<0.5): No enhancement
+        """
+        if not resolution:
+            return query
+        
+        attr_key, identifier = resolution
+        
+        if confidence > 0.85:
+            enhanced = query
+            pronouns_to_replace = [
+                ('their', f'{identifier}\'s'),
+                ('them', identifier),
+                ('they', identifier),
+                ('this user', f'user {identifier}'),
+                ('that user', f'user {identifier}'),
+                ('the user', f'user {identifier}'),
+            ]
+        
+            for pronoun, replacement in pronouns_to_replace:
+                enhanced = enhanced.replace(pronoun, replacement)
+            
+            return enhanced
+        
+        elif confidence > 0.5:
+            # MEDIUM CONFIDENCE: Suggest to Claude
+            return (
+                f"The user is asking about {attr_key}: {identifier} "
+                f"(referenced from previous conversation context).\n\n"
+                f"User question: {query}"
+            )
+        
+        else:
+            # LOW CONFIDENCE: No enhancement
+            return query
     
     
     def _build_tool_schemas(self) -> List[Dict[str, Any]]:
@@ -235,10 +304,21 @@ class Agent:
         start_time = time.time()
         
         try:
-            if self.use_multi_agent:
-                answer, tool_calls = self._run_multi_agent(query)
+            resolution, confidence = self.user_resolver.resolve_with_confidence(query)
+            if resolution:
+                print(f"Resolved {resolution[0]}:{resolution[1]} with confidence: {confidence:.2f}")
             else:
-                answer, tool_calls = self._run_single_agent(query)
+                print(f"No resolution, confidence: {confidence:.2f}")
+
+            enhanced_query = self._enhance_query_with_resolution(query, resolution, confidence)
+
+            if self.use_multi_agent:
+                answer, tool_calls = self._run_multi_agent(enhanced_query)
+            else:
+                answer, tool_calls = self._run_single_agent(enhanced_query)
+
+            if resolution and confidence > 0.5:
+                self.user_resolver.register_user(resolution[0], resolution[1])
             
             execution_time = time.time() - start_time
             
